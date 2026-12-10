@@ -1,0 +1,63 @@
+{
+    "trading_weights": {
+        "long_term": 0.2,
+        "medium_term": 0.4,
+        "short_term": 0.4
+    },
+    "trade_amount": 29.0,
+    "asset": "AAPL",
+    "enabled_engines": {
+        "classic_technical": true,
+        "wilder_smc": true,
+        "stocksight_lexicon": true,
+        "hybrid_news_vector": true,
+        "edgar_catalysts": true
+    },
+    "engine_weights": {
+        "classic_technical": 0.25,
+        "wilder_smc": 0.2,
+        "stocksight_lexicon": 0.15,
+        "hybrid_news_vector": 0.25,
+        "edgar_catalysts": 0.15
+    },
+    "hybrid_pipeline": {
+        "news_update_hours": 3,
+        "stock_update_hours": 3,
+        "hybrid_lag_hours": 1.5,
+        "daily_sentiment_weight": 0.35,
+        "watchlist": [
+            "AAPL",
+            "MSFT",
+            "NVDA",
+            "GOOGL",
+            "TSLA",
+            "EUR/USD",
+            "BTC/USD"
+        ]
+    },
+    "cloud_storage": {
+        "provider": "aws_s3_vectors",
+        "region": "af-south-1",
+        "data_bucket": "taider-stock-data-965010002324-af-south-1",
+        "vector_bucket": "taider-stock-vectors-965010002324-af-south-1",
+        "vector_index": "news-embeddings",
+        "lambda_function": "taider-stock-hybrid-ingest",
+        "hf_mirror_bucket": "hf://buckets/Marnu25/taider-stock-hybrid"
+    },
+    "ai_router": {
+        "enabled": false,
+        "proxy_url": "http://127.0.0.1:20128/v1",
+        "router_path": "/home/m/tAIder/9router-master/9router-master",
+        "model": "gpt-4o-mini"
+    },
+    "assets": {
+        "forex": "EUR/USD",
+        "crypto": "BTC/USD",
+        "stocks": "AAPL"
+    },
+    "intervals_min": {
+        "forex": 15,
+        "crypto": 45,
+        "stocks": 90
+    }
+}

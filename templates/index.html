@@ -1,0 +1,1112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>trAIda.io — Hybrid Stock Intelligence &amp; Signal Terminal</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --canvas: #0A0A0B;
+            --surface: #111113;
+            --surface-hover: #18181B;
+            --border: rgba(255, 255, 255, 0.08);
+            --border-strong: rgba(255, 255, 255, 0.16);
+            --ease-tactile: cubic-bezier(0.2, 0, 0, 1);
+        }
+        * { box-sizing: border-box; }
+        body {
+            background: var(--canvas);
+            color: #E4E4E7;
+            font-family: 'Space Grotesk', system-ui, -apple-system, sans-serif;
+            -webkit-font-smoothing: antialiased;
+        }
+        .mono { font-family: 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+        }
+        .btn-tactile {
+            transition: background-color 140ms var(--ease-tactile), border-color 140ms var(--ease-tactile), transform 120ms var(--ease-tactile);
+        }
+        .btn-tactile:active { transform: scale(0.98); }
+        /* FreeFrontend-inspired animated switch */
+        .ff-switch {
+            position: relative; width: 34px; height: 18px; appearance: none;
+            background: #27272A; border: 1px solid var(--border-strong); border-radius: 999px;
+            cursor: pointer; transition: background-color 160ms var(--ease-tactile);
+        }
+        .ff-switch::after {
+            content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px;
+            border-radius: 50%; background: #A1A1AA;
+            transition: transform 160ms var(--ease-tactile), background-color 160ms var(--ease-tactile);
+        }
+        .ff-switch:checked { background: var(--sw-color, #10B981); border-color: transparent; }
+        .ff-switch:checked::after { transform: translateX(16px); background: #0A0A0B; }
+        /* Animated tab underline */
+        .nav-tab {
+            position: relative; padding: 8px 14px; font-size: 13px; font-weight: 600;
+            color: #A1A1AA; transition: color 150ms var(--ease-tactile);
+        }
+        .nav-tab:hover { color: #F4F4F5; }
+        .nav-tab.active { color: #F4F4F5; }
+        .nav-tab.active::after {
+            content: ''; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px;
+            background: #10B981;
+        }
+        .input-dark {
+            background: #0A0A0B; border: 1px solid var(--border-strong); border-radius: 5px;
+            color: #F4F4F5; padding: 6px 10px; font-size: 12px;
+            transition: border-color 140ms var(--ease-tactile);
+        }
+        .input-dark:focus { outline: none; border-color: #38BDF8; }
+    </style>
+</head>
+<body class="min-h-screen">
+    <!-- Top Terminal Bar -->
+    <nav class="sticky top-0 z-30 border-b border-white/[0.08] bg-[#0A0A0B]/95 backdrop-blur">
+        <div class="max-w-7xl mx-auto px-4 md:px-6 h-14 flex items-center justify-between gap-4">
+            <div class="flex items-center gap-6">
+                <a href="/" class="flex items-baseline gap-0.5 text-xl font-bold tracking-tight select-none">
+                    <span class="text-zinc-300">tr</span><span class="text-emerald-400">AI</span><span class="text-zinc-300">da</span><span class="text-xs mono text-zinc-500 ml-0.5">.io</span>
+                </a>
+                <div class="hidden md:flex items-center border-l border-white/[0.08] pl-4">
+                    <button class="nav-tab active" data-view="terminal">Terminal</button>
+                    <button class="nav-tab" data-view="profile">Watchlist &amp; Likes</button>
+                    <button class="nav-tab" data-view="docs">Docs &amp; Tutorial</button>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2.5">
+                <div id="safety-banner" class="hidden sm:flex items-center gap-2 px-2.5 py-1 rounded border border-emerald-500/30 bg-emerald-950/40 text-emerald-300 text-[11px] mono font-semibold">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                    <span>STRICT DEMO MODE ENFORCED</span>
+                </div>
+                <span class="mono text-[11px] px-2.5 py-1 rounded border border-sky-500/30 bg-sky-950/30 text-sky-300">OPEN ACCESS · NO LOGIN</span>
+                <button id="btn-tour-open" class="btn-tactile mono text-xs px-2.5 py-1.5 rounded border border-emerald-500/30 bg-emerald-950/30 hover:bg-emerald-900/40 text-emerald-300">
+                    Tour
+                </button>
+            </div>
+        </div>
+    </nav>
+
+    <main class="max-w-7xl mx-auto px-4 md:px-6 py-6 space-y-6">
+        <!-- VIEW 1: TERMINAL -->
+        <div id="view-terminal" class="space-y-6">
+            <!-- KPI Strip -->
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div class="card p-4">
+                    <p class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">Total Trades</p>
+                    <div class="flex items-baseline justify-between mt-1.5">
+                        <p id="total-trades" class="text-2xl font-bold mono text-zinc-100">0</p>
+                        <span class="text-[10px] mono text-zinc-400 border border-white/[0.08] px-1.5 py-0.5 rounded">AUDITED</span>
+                    </div>
+                </div>
+                <div class="card p-4">
+                    <p class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">Cumulative PnL</p>
+                    <div class="flex items-baseline justify-between mt-1.5">
+                        <p id="total-profit" class="text-2xl font-bold mono text-emerald-400">$0.00</p>
+                        <span id="pnl-badge" class="text-[10px] mono text-emerald-300 border border-emerald-500/30 px-1.5 py-0.5 rounded">LIVE</span>
+                    </div>
+                </div>
+                <div class="card p-4">
+                    <p class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">Win Rate</p>
+                    <div class="flex items-baseline justify-between mt-1.5">
+                        <p id="win-rate" class="text-2xl font-bold mono text-sky-400">0.0%</p>
+                        <span class="text-[10px] mono text-zinc-400 border border-white/[0.08] px-1.5 py-0.5 rounded">ACCURACY</span>
+                    </div>
+                </div>
+                <div class="card p-4">
+                    <p class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">Current AI Signal</p>
+                    <div class="flex items-baseline justify-between mt-1.5">
+                        <p id="ai-decision" class="text-2xl font-bold uppercase text-amber-400">HOLD</p>
+                        <span id="ai-score" class="text-xs mono text-zinc-300">0.0000</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Hybrid Pipeline Control Center -->
+            <section class="card p-5 space-y-4">
+                <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-white/[0.06] pb-4">
+                    <div>
+                        <h2 class="text-base font-bold text-zinc-100">trAIda Hybrid Engine Matrix &amp; Color-Coded Legend</h2>
+                        <p class="text-xs text-zinc-400">AWS S3 Vectors (3h Lambda news pipeline) + modular signal toggles. Enable all or any subset.</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <select id="hybrid-ticker" class="input-dark mono font-semibold">
+                            <option value="AAPL">AAPL</option>
+                            <option value="MSFT">MSFT</option>
+                            <option value="NVDA">NVDA</option>
+                            <option value="GOOGL">GOOGL</option>
+                            <option value="TSLA">TSLA</option>
+                            <option value="EUR/USD">EUR/USD</option>
+                            <option value="BTC/USD">BTC/USD</option>
+                        </select>
+                        <button id="btn-like-ticker" type="button" title="Like ticker (saved to DynamoDB profile)" class="btn-tactile mono text-xs px-2.5 py-1.5 rounded border border-emerald-500/30 bg-emerald-950/30 hover:bg-emerald-900/40 text-emerald-300">+ Like</button>
+                        <button id="btn-dislike-ticker" type="button" title="Dislike ticker (saved to DynamoDB profile)" class="btn-tactile mono text-xs px-2.5 py-1.5 rounded border border-rose-500/30 bg-rose-950/30 hover:bg-rose-900/40 text-rose-300">- Dislike</button>
+                        <span id="hybrid-impact-badge" class="mono text-xs font-bold uppercase px-2.5 py-1.5 rounded border border-white/[0.1] bg-[#18181B] text-zinc-200">NEUTRAL (0.0000)</span>
+                        <button id="btn-sync-cloud" type="button" class="btn-tactile text-xs font-semibold px-3 py-1.5 rounded bg-emerald-500 hover:bg-emerald-400 text-zinc-950">Sync S3 + HF</button>
+                    </div>
+                </div>
+
+                <!-- Color-Coded Legend -->
+                <div id="engine-legend" class="flex flex-wrap gap-2"></div>
+
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                    <div id="engine-checkbox-list" class="lg:col-span-7 space-y-2"></div>
+
+                    <div class="lg:col-span-5 bg-[#0A0A0B] border border-white/[0.08] rounded p-4 flex flex-col justify-between space-y-4">
+                        <div class="relative h-44 w-full">
+                            <canvas id="engineScoreChart"></canvas>
+                        </div>
+                        <form id="hybrid-settings-form" class="space-y-2.5 border-t border-white/[0.08] pt-3">
+                            <p class="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold">Cadence &amp; Hybrid Lag</p>
+                            <div class="grid grid-cols-2 gap-2">
+                                <div>
+                                    <label class="text-[10px] text-zinc-500 block mb-0.5">News Poll (h)</label>
+                                    <input type="number" min="1" max="24" step="1" id="hp-news-h" value="3" class="input-dark mono w-full">
+                                </div>
+                                <div>
+                                    <label class="text-[10px] text-zinc-500 block mb-0.5">Stock Update (h)</label>
+                                    <input type="number" min="1" max="48" step="1" id="hp-stock-h" value="3" class="input-dark mono w-full">
+                                </div>
+                                <div>
+                                    <label class="text-[10px] text-zinc-500 block mb-0.5">Hybrid Lag (h)</label>
+                                    <input type="number" min="0.5" max="24" step="0.5" id="hp-lag-h" value="1.5" class="input-dark mono w-full">
+                                </div>
+                                <div>
+                                    <label class="text-[10px] text-zinc-500 block mb-0.5">Daily Baseline W</label>
+                                    <input type="number" min="0" max="1" step="0.05" id="hp-daily-w" value="0.35" class="input-dark mono w-full">
+                                </div>
+                            </div>
+                            <button type="submit" class="btn-tactile w-full bg-sky-500 hover:bg-sky-400 text-zinc-950 text-xs font-bold py-2 rounded">
+                                Save Hybrid Pipeline Settings
+                            </button>
+                            <p id="hybrid-sync-status" class="text-[11px] text-zinc-400 mono truncate"></p>
+                        </form>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Equity Curve + Legacy Multi-Timeframe Signals -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                <div class="lg:col-span-8 card p-5">
+                    <div class="flex items-center justify-between mb-3">
+                        <h2 class="text-sm font-bold text-zinc-100">Cumulative Equity Curve ($)</h2>
+                        <span class="text-[11px] mono text-zinc-500">AWS af-south-1</span>
+                    </div>
+                    <div class="relative h-64 w-full">
+                        <canvas id="equityChart"></canvas>
+                    </div>
+                </div>
+
+                <div class="lg:col-span-4 card p-5 flex flex-col justify-between">
+                    <div>
+                        <h2 class="text-sm font-bold text-zinc-100 mb-3">AI Multi-Timeframe Signals</h2>
+                        <div class="space-y-2.5">
+                            <div class="bg-[#0A0A0B] p-3 rounded border border-white/[0.06]">
+                                <div class="flex justify-between text-xs text-zinc-300 mb-1">
+                                    <span>Short-Term (Fast EMA)</span>
+                                    <span id="sig-short-val" class="mono text-zinc-100">0.00</span>
+                                </div>
+                                <div class="w-full bg-zinc-800 h-1.5 rounded overflow-hidden">
+                                    <div id="sig-short-bar" class="bg-sky-400 h-1.5 transition-all duration-150" style="width: 50%"></div>
+                                </div>
+                                <p class="text-[10px] mono text-zinc-500 mt-1">Weight: <span id="weight-short-disp">0.4</span></p>
+                            </div>
+                            <div class="bg-[#0A0A0B] p-3 rounded border border-white/[0.06]">
+                                <div class="flex justify-between text-xs text-zinc-300 mb-1">
+                                    <span>Medium-Term (RSI 14)</span>
+                                    <span id="sig-med-val" class="mono text-zinc-100">0.00</span>
+                                </div>
+                                <div class="w-full bg-zinc-800 h-1.5 rounded overflow-hidden">
+                                    <div id="sig-med-bar" class="bg-purple-400 h-1.5 transition-all duration-150" style="width: 50%"></div>
+                                </div>
+                                <p class="text-[10px] mono text-zinc-500 mt-1">Weight: <span id="weight-med-disp">0.4</span></p>
+                            </div>
+                            <div class="bg-[#0A0A0B] p-3 rounded border border-white/[0.06]">
+                                <div class="flex justify-between text-xs text-zinc-300 mb-1">
+                                    <span>Long-Term (Trend)</span>
+                                    <span id="sig-long-val" class="mono text-zinc-100">0.00</span>
+                                </div>
+                                <div class="w-full bg-zinc-800 h-1.5 rounded overflow-hidden">
+                                    <div id="sig-long-bar" class="bg-emerald-400 h-1.5 transition-all duration-150" style="width: 50%"></div>
+                                </div>
+                                <p class="text-[10px] mono text-zinc-500 mt-1">Weight: <span id="weight-long-disp">0.2</span></p>
+                            </div>
+                        </div>
+                    </div>
+                    <form id="config-form" class="mt-4 pt-3 border-t border-white/[0.08]">
+                        <div class="grid grid-cols-3 gap-2 mb-2.5">
+                            <div>
+                                <label class="text-[10px] text-zinc-500 block">Short</label>
+                                <input type="number" step="0.05" min="0" max="1" id="short-term" class="input-dark mono w-full">
+                            </div>
+                            <div>
+                                <label class="text-[10px] text-zinc-500 block">Medium</label>
+                                <input type="number" step="0.05" min="0" max="1" id="medium-term" class="input-dark mono w-full">
+                            </div>
+                            <div>
+                                <label class="text-[10px] text-zinc-500 block">Long</label>
+                                <input type="number" step="0.05" min="0" max="1" id="long-term" class="input-dark mono w-full">
+                            </div>
+                        </div>
+                        <button type="submit" class="btn-tactile w-full bg-zinc-800 hover:bg-zinc-700 border border-white/[0.1] text-zinc-100 text-xs font-semibold py-1.5 rounded">
+                            Update Timeframe Weights
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Trade Audit Table -->
+            <div class="card p-5">
+                <div class="flex items-center justify-between mb-3">
+                    <h2 class="text-sm font-bold text-zinc-100">Recent Trade Audit Log</h2>
+                    <span class="text-[11px] mono text-zinc-500">Auto-refresh 5s</span>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs mono">
+                        <thead>
+                            <tr class="border-b border-white/[0.08] text-zinc-500 uppercase">
+                                <th class="py-2 px-2">#</th>
+                                <th class="py-2 px-2">Timestamp</th>
+                                <th class="py-2 px-2">Asset</th>
+                                <th class="py-2 px-2">Action</th>
+                                <th class="py-2 px-2">Amount</th>
+                                <th class="py-2 px-2">PnL</th>
+                                <th class="py-2 px-2">Account</th>
+                                <th class="py-2 px-2">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody id="trades-tbody" class="divide-y divide-white/[0.04]"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- VIEW 3: WATCHLIST PREFERENCES (NO LOGIN REQUIRED) -->
+        <div id="view-profile" class="hidden space-y-5">
+            <div class="card p-5 space-y-4">
+                <div class="flex items-center justify-between border-b border-white/[0.08] pb-3">
+                    <div>
+                        <h2 class="text-base font-bold text-zinc-100">Watchlist Likes, Dislikes &amp; Preferences</h2>
+                        <p class="text-xs text-zinc-400">Open-access testing mode — preferences save directly to AWS DynamoDB without requiring a login.</p>
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div class="bg-[#0A0A0B] border border-white/[0.08] rounded p-4 space-y-2">
+                        <p class="text-xs font-semibold text-zinc-300">Liked Tickers</p>
+                        <div id="profile-likes" class="flex flex-wrap gap-1.5"></div>
+                        <p class="text-xs font-semibold text-zinc-300 pt-2">Disliked Tickers</p>
+                        <div id="profile-dislikes" class="flex flex-wrap gap-1.5"></div>
+                    </div>
+                    <div class="bg-[#0A0A0B] border border-white/[0.08] rounded p-4 space-y-3">
+                        <label class="flex items-start gap-2.5 cursor-pointer">
+                            <input type="checkbox" id="pref-telemetry-consent" class="ff-switch mt-0.5" checked>
+                            <div>
+                                <p class="text-xs font-semibold text-zinc-100">Personalization &amp; Advertising Telemetry Consent</p>
+                                <p class="text-[11px] text-zinc-400 mt-0.5">Allows trAIda.io to store ticker interactions, likes/dislikes, and engine usage for personalized signals and relevant financial advertising (per T&amp;C).</p>
+                            </div>
+                        </label>
+                        <button id="btn-save-profile" class="btn-tactile bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-bold px-4 py-2 rounded">Save Preferences to DynamoDB</button>
+                        <p id="profile-status" class="text-xs mono text-emerald-400"></p>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <!-- VIEW 4: INTERACTIVE TUTORIAL & DOCUMENTATION -->
+        <div id="view-docs" class="hidden space-y-6">
+            <div class="card p-6 space-y-5">
+                <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-white/[0.08] pb-4">
+                    <div>
+                        <h2 class="text-xl font-bold text-zinc-100">tr<span class="text-emerald-400">AI</span>da.io Interactive Tutorial &amp; Documentation</h2>
+                        <p class="text-xs text-zinc-400">Step-by-step walkthrough of the 5-engine hybrid pipeline, AWS S3 Vectors deduplication, Cognito auth, and Paystack tiers.</p>
+                    </div>
+                    <span id="tut-step-indicator" class="mono text-xs px-2.5 py-1 rounded border border-emerald-500/30 bg-emerald-950/40 text-emerald-300">STEP 1 / 6</span>
+                </div>
+
+                <!-- Interactive 6-Step Stepper -->
+                <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2" id="tut-step-pills">
+                    <button type="button" onclick="setTutStep(0)" class="tut-pill btn-tactile mono text-[11px] py-2 px-2 rounded border border-emerald-500/50 bg-emerald-950/40 text-emerald-200">1. Account</button>
+                    <button type="button" onclick="setTutStep(1)" class="tut-pill btn-tactile mono text-[11px] py-2 px-2 rounded border border-white/[0.08] bg-[#0A0A0B] text-zinc-400">2. Engines</button>
+                    <button type="button" onclick="setTutStep(2)" class="tut-pill btn-tactile mono text-[11px] py-2 px-2 rounded border border-white/[0.08] bg-[#0A0A0B] text-zinc-400">3. Cadence</button>
+                    <button type="button" onclick="setTutStep(3)" class="tut-pill btn-tactile mono text-[11px] py-2 px-2 rounded border border-white/[0.08] bg-[#0A0A0B] text-zinc-400">4. Signals</button>
+                    <button type="button" onclick="setTutStep(4)" class="tut-pill btn-tactile mono text-[11px] py-2 px-2 rounded border border-white/[0.08] bg-[#0A0A0B] text-zinc-400">5. Billing</button>
+                    <button type="button" onclick="setTutStep(5)" class="tut-pill btn-tactile mono text-[11px] py-2 px-2 rounded border border-white/[0.08] bg-[#0A0A0B] text-zinc-400">6. AI Auto</button>
+                </div>
+
+                <div class="bg-[#0A0A0B] border border-white/[0.08] rounded p-5 space-y-3">
+                    <h3 id="tut-title" class="text-base font-bold text-zinc-100"></h3>
+                    <p id="tut-body" class="text-sm text-zinc-300 leading-relaxed"></p>
+                    <div class="flex items-center justify-between pt-3 border-t border-white/[0.06]">
+                        <div class="flex gap-2">
+                            <button type="button" onclick="setTutStep(tutStep - 1)" class="btn-tactile text-xs mono px-3 py-1.5 rounded border border-white/[0.1] bg-[#18181B] text-zinc-300">← Prev</button>
+                            <button type="button" onclick="setTutStep(tutStep + 1)" class="btn-tactile text-xs mono px-3 py-1.5 rounded bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold">Next →</button>
+                        </div>
+                        <button type="button" id="tut-action-btn" class="btn-tactile text-xs font-semibold px-3 py-1.5 rounded border border-sky-500/40 bg-sky-950/40 text-sky-300">Try It Now</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Engine Reference & Architecture Cards -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div class="card p-5 space-y-3">
+                    <h3 class="text-sm font-bold text-zinc-100">5 Color-Coded Signal Engines</h3>
+                    <div class="space-y-2 text-xs">
+                        <div class="p-2.5 rounded bg-[#0A0A0B] border border-white/[0.06]" style="border-left:3px solid #38BDF8"><strong class="text-sky-300">Classic Technical:</strong> EMA(3/7/15) crossover, slope &amp; short-term momentum.</div>
+                        <div class="p-2.5 rounded bg-[#0A0A0B] border border-white/[0.06]" style="border-left:3px solid #A855F7"><strong class="text-purple-300">Wilder &amp; SMC Structure:</strong> 14-period Wilder RSI + Fair Value Gaps (FVG) &amp; Order Blocks.</div>
+                        <div class="p-2.5 rounded bg-[#0A0A0B] border border-white/[0.06]" style="border-left:3px solid #F59E0B"><strong class="text-amber-300">Stocksight Lexicon Decay:</strong> Fast financial polarity with exponential half-life decay.</div>
+                        <div class="p-2.5 rounded bg-[#0A0A0B] border border-white/[0.06]" style="border-left:3px solid #10B981"><strong class="text-emerald-300">Hybrid News Vector (ΔS):</strong> 3h AWS Lambda Google/Yahoo news → S3 Vectors cosine reprint dedup (&gt;0.92 dropped) → Forward-Looking Statement weight → 7d Narrative Shift.</div>
+                        <div class="p-2.5 rounded bg-[#0A0A0B] border border-white/[0.06]" style="border-left:3px solid #F43F5E"><strong class="text-rose-300">SEC EDGAR Catalysts:</strong> 8-K material filings &amp; Form 4 insider transaction bias.</div>
+                    </div>
+                </div>
+                <div class="card p-5 space-y-3">
+                    <h3 class="text-sm font-bold text-zinc-100">AWS Serverless Stack &amp; API Reference</h3>
+                    <div class="space-y-2 text-xs mono text-zinc-300">
+                        <p><span class="text-emerald-400">GET</span> /api/hybrid?asset=AAPL — 5-engine fusion &amp; ΔS impact</p>
+                        <p><span class="text-sky-400">POST</span> /api/config — Toggle engine checkboxes, weights &amp; lag</p>
+                        <p><span class="text-sky-400">POST</span> /api/hybrid/sync — Sync S3 snapshot + HF Bucket</p>
+                        <p><span class="text-sky-400">POST</span> /api/auth/signup — Cognito sign-up + Welcome Email</p>
+                        <p><span class="text-sky-400">POST</span> /api/user/preferences — Save likes/dislikes to DynamoDB</p>
+                        <p><span class="text-sky-400">POST</span> /api/billing/paystack/initialize — Paystack checkout (Squigl)</p>
+                        <p><span class="text-emerald-400">GET</span> /api/docs — Full Markdown documentation payload</p>
+                    </div>
+                    <p class="text-[11px] text-zinc-400 pt-2 border-t border-white/[0.06]">Region: <span class="mono text-zinc-200">af-south-1</span> · Vector DB: Amazon S3 Vectors · User DB: Amazon DynamoDB · Auth: Amazon Cognito · Payments: Paystack (Squigl).</p>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- FIRST-VISIT WELCOME CAROUSEL / SLIDESHOW TOUR MODAL -->
+    <div id="welcome-tour-modal" class="fixed inset-0 z-50 hidden bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="card w-full max-w-3xl p-6 md:p-7 space-y-5 relative">
+            <div class="flex items-center justify-between border-b border-white/[0.08] pb-3">
+                <div class="flex items-center gap-2.5">
+                    <span class="text-lg font-bold tracking-tight">tr<span class="text-emerald-400">AI</span>da<span class="text-xs mono text-zinc-500">.io</span></span>
+                    <span id="carousel-counter" class="mono text-[11px] px-2 py-0.5 rounded bg-emerald-950/60 border border-emerald-500/30 text-emerald-300">SLIDE 1 / 5</span>
+                </div>
+                <button id="btn-tour-skip" type="button" class="btn-tactile mono text-xs text-zinc-400 hover:text-white px-2 py-1 rounded border border-white/[0.08]">Skip Tour ×</button>
+            </div>
+
+            <!-- Slide 1: Plain-English Layman Overview -->
+            <div class="tour-slide space-y-4" data-slide="0">
+                <p class="mono text-[11px] uppercase tracking-widest text-emerald-400">Welcome to trAIda.io · Testing Preview</p>
+                <h2 class="text-2xl font-bold text-zinc-100 leading-tight">Smart stock research without reading 100 articles a day.</h2>
+                <p class="text-sm text-zinc-300 leading-relaxed">
+                    Stock prices react fast to breaking news, earnings, and market momentum — but most headlines are just copies of the same story.
+                    <strong>trAIda.io</strong> automatically scans news every 3 hours, filters out duplicate reprints, checks price trends, and gives you a simple answer:
+                    is today's news <span class="text-emerald-400 font-semibold">adding value</span> or <span class="text-rose-400 font-semibold">taking away value</span> from your stocks?
+                </p>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                    <div class="bg-[#0A0A0B] border border-white/[0.08] p-3.5 rounded">
+                        <p class="mono text-xs text-sky-400 font-semibold">1. Zero Noise</p>
+                        <p class="text-xs text-zinc-400 mt-1">Duplicate news reprints are removed automatically so one story doesn't skew the signal.</p>
+                    </div>
+                    <div class="bg-[#0A0A0B] border border-white/[0.08] p-3.5 rounded">
+                        <p class="mono text-xs text-emerald-400 font-semibold">2. You Stay in Control</p>
+                        <p class="text-xs text-zinc-400 mt-1">Turn any of the 5 AI &amp; technical engines on or off with one checkbox.</p>
+                    </div>
+                    <div class="bg-[#0A0A0B] border border-white/[0.08] p-3.5 rounded">
+                        <p class="mono text-xs text-amber-400 font-semibold">3. Safe Demo First</p>
+                        <p class="text-xs text-zinc-400 mt-1">Strict Demo Mode is enforced so you can test strategies risk-free before going live.</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Slide 2: Interactive Pipeline Mesh Diagram (SVG) -->
+            <div class="tour-slide hidden space-y-4" data-slide="1">
+                <p class="mono text-[11px] uppercase tracking-widest text-sky-400">How It Works · Hybrid Pipeline Mesh</p>
+                <h2 class="text-xl font-bold text-zinc-100">From live headlines to actionable stock signals in 4 stages.</h2>
+                <div class="bg-[#0A0A0B] border border-white/[0.08] rounded p-4 overflow-x-auto">
+                    <svg viewBox="0 0 760 220" class="w-full h-auto min-w-[560px]" xmlns="http://www.w3.org/2000/svg">
+                        <defs>
+                            <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                                <path d="M 0 1 L 10 5 L 0 9 z" fill="#71717A"/>
+                            </marker>
+                        </defs>
+                        <!-- Column 1: Live Feeds -->
+                        <rect x="10" y="18" width="150" height="46" rx="5" fill="#111113" stroke="#38BDF8" stroke-width="1.2"/>
+                        <text x="85" y="38" fill="#E4E4E7" font-size="11" font-family="JetBrains Mono,monospace" text-anchor="middle" font-weight="600">Google &amp; Yahoo News</text>
+                        <text x="85" y="54" fill="#71717A" font-size="9.5" font-family="JetBrains Mono,monospace" text-anchor="middle">Every 3h (Lambda)</text>
+
+                        <rect x="10" y="86" width="150" height="46" rx="5" fill="#111113" stroke="#F43F5E" stroke-width="1.2"/>
+                        <text x="85" y="106" fill="#E4E4E7" font-size="11" font-family="JetBrains Mono,monospace" text-anchor="middle" font-weight="600">SEC EDGAR Filings</text>
+                        <text x="85" y="122" fill="#71717A" font-size="9.5" font-family="JetBrains Mono,monospace" text-anchor="middle">8-K &amp; Form 4 Insiders</text>
+
+                        <rect x="10" y="154" width="150" height="46" rx="5" fill="#111113" stroke="#A855F7" stroke-width="1.2"/>
+                        <text x="85" y="174" fill="#E4E4E7" font-size="11" font-family="JetBrains Mono,monospace" text-anchor="middle" font-weight="600">Market Price Ticks</text>
+                        <text x="85" y="190" fill="#71717A" font-size="9.5" font-family="JetBrains Mono,monospace" text-anchor="middle">EMA, RSI, SMC FVG</text>
+
+                        <!-- Column 2: S3 Vectors Memory -->
+                        <rect x="210" y="42" width="160" height="134" rx="5" fill="#111113" stroke="#10B981" stroke-width="1.4"/>
+                        <text x="290" y="68" fill="#10B981" font-size="11" font-family="JetBrains Mono,monospace" text-anchor="middle" font-weight="700">AWS S3 VECTORS</text>
+                        <text x="290" y="88" fill="#D4D4D8" font-size="10" font-family="JetBrains Mono,monospace" text-anchor="middle">256-dim Embeddings</text>
+                        <text x="290" y="108" fill="#A1A1AA" font-size="9.5" font-family="JetBrains Mono,monospace" text-anchor="middle">Drop Reprints (&gt;0.92)</text>
+                        <text x="290" y="128" fill="#A1A1AA" font-size="9.5" font-family="JetBrains Mono,monospace" text-anchor="middle">7-Day Baseline ΔS</text>
+                        <text x="290" y="148" fill="#A1A1AA" font-size="9.5" font-family="JetBrains Mono,monospace" text-anchor="middle">Forward-Looking Boost</text>
+
+                        <!-- Column 3: 5-Engine Fusion -->
+                        <rect x="420" y="42" width="150" height="134" rx="5" fill="#111113" stroke="#F59E0B" stroke-width="1.4"/>
+                        <text x="495" y="68" fill="#F59E0B" font-size="11" font-family="JetBrains Mono,monospace" text-anchor="middle" font-weight="700">5-ENGINE FUSION</text>
+                        <text x="495" y="90" fill="#38BDF8" font-size="9.5" font-family="JetBrains Mono,monospace" text-anchor="middle">● Classic Technical</text>
+                        <text x="495" y="108" fill="#A855F7" font-size="9.5" font-family="JetBrains Mono,monospace" text-anchor="middle">● Wilder + SMC</text>
+                        <text x="495" y="126" fill="#F59E0B" font-size="9.5" font-family="JetBrains Mono,monospace" text-anchor="middle">● Lexicon Decay</text>
+                        <text x="495" y="144" fill="#10B981" font-size="9.5" font-family="JetBrains Mono,monospace" text-anchor="middle">● News Vector ΔS</text>
+                        <text x="495" y="162" fill="#F43F5E" font-size="9.5" font-family="JetBrains Mono,monospace" text-anchor="middle">● SEC Catalysts</text>
+
+                        <!-- Column 4: Output & Automation -->
+                        <rect x="615" y="54" width="135" height="110" rx="5" fill="#111113" stroke="#E4E4E7" stroke-width="1.2"/>
+                        <text x="682" y="80" fill="#F4F4F5" font-size="11" font-family="JetBrains Mono,monospace" text-anchor="middle" font-weight="700">TRADER OUTPUT</text>
+                        <text x="682" y="102" fill="#10B981" font-size="10" font-family="JetBrains Mono,monospace" text-anchor="middle">+ Adding Value</text>
+                        <text x="682" y="120" fill="#F43F5E" font-size="10" font-family="JetBrains Mono,monospace" text-anchor="middle">- Taking Away</text>
+                        <text x="682" y="144" fill="#A1A1AA" font-size="9.5" font-family="JetBrains Mono,monospace" text-anchor="middle">Dashboard + MCP</text>
+
+                        <!-- Mesh Arrows -->
+                        <line x1="160" y1="41" x2="208" y2="75" stroke="#71717A" stroke-width="1.3" marker-end="url(#arr)"/>
+                        <line x1="160" y1="109" x2="208" y2="109" stroke="#71717A" stroke-width="1.3" marker-end="url(#arr)"/>
+                        <line x1="160" y1="177" x2="418" y2="155" stroke="#71717A" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#arr)"/>
+                        <line x1="370" y1="109" x2="418" y2="109" stroke="#10B981" stroke-width="1.6" marker-end="url(#arr)"/>
+                        <line x1="570" y1="109" x2="613" y2="109" stroke="#F59E0B" stroke-width="1.6" marker-end="url(#arr)"/>
+                    </svg>
+                </div>
+                <p class="text-xs text-zinc-400">Everything runs serverlessly on AWS (<span class="mono text-zinc-200">af-south-1</span>) with Amazon S3 Vectors, DynamoDB, and Lambda.</p>
+            </div>
+
+            <!-- Slide 3: Color-Coded Engines Explained Simply -->
+            <div class="tour-slide hidden space-y-3" data-slide="2">
+                <p class="mono text-[11px] uppercase tracking-widest text-amber-400">Your Color-Coded Control Panel</p>
+                <h2 class="text-xl font-bold text-zinc-100">Mix and match 5 specialist engines with simple switches.</h2>
+                <div class="space-y-2 text-xs">
+                    <div class="p-2.5 rounded bg-[#0A0A0B] border border-white/[0.06]" style="border-left:3px solid #38BDF8"><strong class="text-sky-300">Classic Technical:</strong> Checks whether the stock price is currently climbing or falling.</div>
+                    <div class="p-2.5 rounded bg-[#0A0A0B] border border-white/[0.06]" style="border-left:3px solid #A855F7"><strong class="text-purple-300">Wilder &amp; SMC:</strong> Spots overbought/oversold reversal zones and big institutional price moves.</div>
+                    <div class="p-2.5 rounded bg-[#0A0A0B] border border-white/[0.06]" style="border-left:3px solid #F59E0B"><strong class="text-amber-300">Lexicon Decay:</strong> Scores breaking headlines so fresh news matters more than old news.</div>
+                    <div class="p-2.5 rounded bg-[#0A0A0B] border border-white/[0.06]" style="border-left:3px solid #10B981"><strong class="text-emerald-300">Hybrid News Vector:</strong> Compares today's unique news against the last 7 days to detect real narrative shifts.</div>
+                    <div class="p-2.5 rounded bg-[#0A0A0B] border border-white/[0.06]" style="border-left:3px solid #F43F5E"><strong class="text-rose-300">SEC Catalysts:</strong> Tracks official company filings (8-K) and whether executives are buying or selling shares.</div>
+                </div>
+            </div>
+
+            <!-- Slide 4: Two-Stage AI Agent Automation -->
+            <div class="tour-slide hidden space-y-4" data-slide="3">
+                <p class="mono text-[11px] uppercase tracking-widest text-purple-400">AI Agent Trade Automation</p>
+                <h2 class="text-xl font-bold text-zinc-100">From risk-free AI demo testing to automated execution.</h2>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div class="bg-[#0A0A0B] border border-emerald-500/30 p-4 rounded space-y-1.5">
+                        <span class="mono text-[10px] uppercase px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold">Stage 1 · Live Now</span>
+                        <h3 class="text-sm font-bold text-zinc-100 pt-1">Demo Mode + MCP AI Agents</h3>
+                        <p class="text-xs text-zinc-400 leading-relaxed">Run automated demo trades and connect Antigravity or custom trading agents via <span class="mono text-zinc-200">traida-mcp</span>. Real funds are never touched while you test.</p>
+                    </div>
+                    <div class="bg-[#0A0A0B] border border-white/[0.1] p-4 rounded space-y-1.5">
+                        <span class="mono text-[10px] uppercase px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 font-bold">Stage 2 · Broker Ready</span>
+                        <h3 class="text-sm font-bold text-zinc-100 pt-1">Copilot Approval or Full-Auto</h3>
+                        <p class="text-xs text-zinc-400 leading-relaxed">Link a broker API (Alpaca / IBKR) to either approve 1-click AI order tickets or let your agent execute inside hard daily loss limits and an instant kill switch.</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Slide 5: Direct Open-Link Launch (No Login Required) -->
+            <div class="tour-slide hidden space-y-4" data-slide="4">
+                <p class="mono text-[11px] uppercase tracking-widest text-emerald-400">Open Testing Access · No Login Required</p>
+                <h2 class="text-2xl font-bold text-zinc-100">Full terminal access immediately via this link.</h2>
+                <p class="text-sm text-zinc-300 leading-relaxed">
+                    All 5 color-coded signal engines, the AWS S3 Vectors 3-hour news pipeline, watchlist likes/dislikes, and the interactive tutorial are unlocked with zero sign-in or subscription required during testing.
+                </p>
+                <p class="text-[11px] mono text-amber-300 bg-amber-950/30 border border-amber-500/30 p-3 rounded">
+                    TESTING NOTICE: Hosted on AWS EC2 preview IP (16.28.75.150) while trAIda.io domain registration completes. Strict Demo Mode is enforced; signals are experimental and not financial advice.
+                </p>
+                <div class="flex flex-wrap gap-2.5 pt-1">
+                    <button id="btn-tour-demo" type="button" class="btn-tactile bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-bold px-5 py-2.5 rounded">Launch trAIda.io Terminal →</button>
+                </div>
+            </div>
+
+            <!-- Carousel Footer Controls -->
+            <div class="flex items-center justify-between pt-3 border-t border-white/[0.08]">
+                <div class="flex items-center gap-1.5" id="carousel-dots">
+                    <button type="button" onclick="goTourSlide(0)" class="tour-dot w-5 h-1.5 rounded-full bg-emerald-400"></button>
+                    <button type="button" onclick="goTourSlide(1)" class="tour-dot w-2 h-1.5 rounded-full bg-zinc-700"></button>
+                    <button type="button" onclick="goTourSlide(2)" class="tour-dot w-2 h-1.5 rounded-full bg-zinc-700"></button>
+                    <button type="button" onclick="goTourSlide(3)" class="tour-dot w-2 h-1.5 rounded-full bg-zinc-700"></button>
+                    <button type="button" onclick="goTourSlide(4)" class="tour-dot w-2 h-1.5 rounded-full bg-zinc-700"></button>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button id="btn-tour-prev" type="button" class="btn-tactile mono text-xs px-3 py-1.5 rounded border border-white/[0.1] bg-[#18181B] text-zinc-300">← Back</button>
+                    <button id="btn-tour-next" type="button" class="btn-tactile mono text-xs px-3.5 py-1.5 rounded bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold">Next →</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- AMAZON COGNITO AUTH MODAL -->
+    <div id="auth-modal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="card w-full max-w-md p-6 space-y-4">
+            <div class="flex items-center justify-between">
+                <h3 class="text-lg font-bold text-zinc-100">tr<span class="text-emerald-400">AI</span>da.io Account</h3>
+                <button id="btn-auth-close" class="text-zinc-400 hover:text-white text-sm mono">ESC</button>
+            </div>
+
+            <!-- Federated OAuth via Amazon Cognito -->
+            <div class="grid grid-cols-3 gap-2">
+                <a id="oauth-google" href="#" class="btn-tactile text-center text-xs font-semibold py-2 px-2 rounded border border-white/[0.12] bg-[#18181B] hover:bg-zinc-800 text-zinc-100">Google</a>
+                <a id="oauth-microsoft" href="#" class="btn-tactile text-center text-xs font-semibold py-2 px-2 rounded border border-white/[0.12] bg-[#18181B] hover:bg-zinc-800 text-zinc-100">Microsoft</a>
+                <a id="oauth-apple" href="#" class="btn-tactile text-center text-xs font-semibold py-2 px-2 rounded border border-white/[0.12] bg-[#18181B] hover:bg-zinc-800 text-zinc-100">Apple</a>
+            </div>
+            <div class="flex items-center gap-2 text-[11px] text-zinc-500 mono">
+                <span class="flex-1 h-px bg-white/[0.08]"></span>
+                <span>OR EMAIL &amp; PASSWORD (COGNITO)</span>
+                <span class="flex-1 h-px bg-white/[0.08]"></span>
+            </div>
+
+            <div class="flex gap-2 border-b border-white/[0.08]">
+                <button class="auth-tab nav-tab active" data-auth-mode="login">Sign In</button>
+                <button class="auth-tab nav-tab" data-auth-mode="signup">Sign Up (Free Tier)</button>
+                <button class="auth-tab nav-tab" data-auth-mode="confirm">Verify Code</button>
+            </div>
+
+            <form id="auth-form" class="space-y-3">
+                <input type="email" id="auth-email" required placeholder="you@domain.com" class="input-dark w-full">
+                <input type="password" id="auth-password" placeholder="Password (min 8 chars, upper+lower+digit)" class="input-dark w-full">
+                <input type="text" id="auth-code" placeholder="6-digit Cognito email code" class="input-dark w-full hidden">
+
+                <div id="signup-consent-box" class="hidden space-y-2 bg-[#0A0A0B] border border-white/[0.08] p-3 rounded">
+                    <label class="flex items-start gap-2 text-[11px] text-zinc-300 cursor-pointer">
+                        <input type="checkbox" id="auth-terms" class="mt-0.5 accent-emerald-500">
+                        <span>I agree to the <strong>trAIda.io Terms &amp; Conditions</strong>, Privacy Policy, and Welcome Email onboarding.</span>
+                    </label>
+                    <label class="flex items-start gap-2 text-[11px] text-zinc-400 cursor-pointer">
+                        <input type="checkbox" id="auth-telemetry" checked class="mt-0.5 accent-emerald-500">
+                        <span>I consent to behavioral &amp; advertising telemetry profiling (likes, dislikes, signal preferences) as disclosed in the T&amp;C.</span>
+                    </label>
+                    <p id="terms-disclosure" class="text-[10px] text-zinc-500 leading-relaxed"></p>
+                </div>
+
+                <button type="submit" id="auth-submit-btn" class="btn-tactile w-full bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-xs py-2.5 rounded">
+                    Continue
+                </button>
+                <p id="auth-msg" class="text-xs mono text-amber-400"></p>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        let equityChart = null;
+        let engineScoreChart = null;
+        let authMode = 'login';
+        let userPrefs = { likes: ['AAPL', 'NVDA'], dislikes: [], telemetry_consent: true };
+
+        function trackTelemetry(event_type, payload) {
+            fetch('/api/telemetry', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ event_type, payload })
+            }).catch(() => {});
+        }
+
+        function initCharts() {
+            const eqCtx = document.getElementById('equityChart').getContext('2d');
+            equityChart = new Chart(eqCtx, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: 'Cumulative PnL ($)',
+                        data: [],
+                        borderColor: '#10B981',
+                        backgroundColor: 'rgba(16,185,129,0.08)',
+                        borderWidth: 2,
+                        fill: true,
+                        tension: 0.25,
+                        pointRadius: 2
+                    }]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        x: { grid: { color: 'rgba(255,255,255,0.04)' }, ticks: { color: '#71717A', maxTicksLimit: 6 } },
+                        y: { grid: { color: 'rgba(255,255,255,0.06)' }, ticks: { color: '#71717A' } }
+                    }
+                }
+            });
+
+            const engCtx = document.getElementById('engineScoreChart').getContext('2d');
+            engineScoreChart = new Chart(engCtx, {
+                type: 'bar',
+                data: { labels: [], datasets: [{ data: [], backgroundColor: [], borderRadius: 4 }] },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        y: { min: -1, max: 1, grid: { color: 'rgba(255,255,255,0.06)' }, ticks: { color: '#71717A', font: { size: 10 } } },
+                        x: { grid: { display: false }, ticks: { color: '#D4D4D8', font: { size: 10 } } }
+                    }
+                }
+            });
+        }
+
+        async function loadStats() {
+            try {
+                const res = await fetch('/api/stats');
+                const data = await res.json();
+                if (data.status !== 'success') return;
+                document.getElementById('total-trades').innerText = data.total_trades;
+                document.getElementById('total-profit').innerText = `$${(data.total_profit || 0).toFixed(2)}`;
+                document.getElementById('win-rate').innerText = `${(data.win_rate || 0).toFixed(1)}%`;
+                if (equityChart && data.pnl_history) {
+                    equityChart.data.labels = data.pnl_history.map((_, i) => `#${i + 1}`);
+                    equityChart.data.datasets[0].data = data.pnl_history.map(p => p.cumulative_pnl ?? p.profit_loss ?? 0);
+                    equityChart.update();
+                }
+                const tbody = document.getElementById('trades-tbody');
+                tbody.innerHTML = (data.trades || []).slice(0, 12).map((t, i) => `
+                    <tr class="hover:bg-white/[0.02]">
+                        <td class="py-2 px-2 text-zinc-500">${t.id ?? i + 1}</td>
+                        <td class="py-2 px-2 text-zinc-400">${(t.timestamp || '').slice(0, 19)}</td>
+                        <td class="py-2 px-2 text-zinc-100 font-semibold">${t.asset || 'AAPL'}</td>
+                        <td class="py-2 px-2 uppercase ${(t.decision || '').toLowerCase() === 'buy' ? 'text-emerald-400' : 'text-rose-400'}">${t.decision || '-'}</td>
+                        <td class="py-2 px-2">$${Number(t.amount || 0).toFixed(2)}</td>
+                        <td class="py-2 px-2 ${Number(t.profit_loss || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}">$${Number(t.profit_loss || 0).toFixed(2)}</td>
+                        <td class="py-2 px-2 text-zinc-400">${t.account_type || 'demo'}</td>
+                        <td class="py-2 px-2 text-zinc-300">${t.status || 'executed'}</td>
+                    </tr>
+                `).join('');
+            } catch (e) {}
+        }
+
+        async function loadSignals() {
+            try {
+                const res = await fetch('/api/signals');
+                const data = await res.json();
+                if (data.status !== 'success') return;
+                document.getElementById('ai-decision').innerText = (data.decision || 'hold').toUpperCase();
+                document.getElementById('ai-score').innerText = Number(data.composite_score || 0).toFixed(4);
+                const s = data.signals || {};
+                const pct = v => `${Math.max(5, Math.min(100, ((Number(v || 0) + 1) / 2) * 100))}%`;
+                document.getElementById('sig-short-val').innerText = Number(s.short_term_signal || 0).toFixed(3);
+                document.getElementById('sig-med-val').innerText = Number(s.medium_term_signal || 0).toFixed(3);
+                document.getElementById('sig-long-val').innerText = Number(s.long_term_signal || 0).toFixed(3);
+                document.getElementById('sig-short-bar').style.width = pct(s.short_term_signal);
+                document.getElementById('sig-med-bar').style.width = pct(s.medium_term_signal);
+                document.getElementById('sig-long-bar').style.width = pct(s.long_term_signal);
+            } catch (e) {}
+        }
+
+        async function loadConfig() {
+            try {
+                const res = await fetch('/api/config');
+                const cfg = await res.json();
+                if (cfg.trading_weights) {
+                    document.getElementById('short-term').value = cfg.trading_weights.short_term;
+                    document.getElementById('medium-term').value = cfg.trading_weights.medium_term;
+                    document.getElementById('long-term').value = cfg.trading_weights.long_term;
+                    document.getElementById('weight-short-disp').innerText = cfg.trading_weights.short_term;
+                    document.getElementById('weight-med-disp').innerText = cfg.trading_weights.medium_term;
+                    document.getElementById('weight-long-disp').innerText = cfg.trading_weights.long_term;
+                }
+            } catch (e) {}
+        }
+
+        async function loadHybridPanel() {
+            try {
+                const ticker = document.getElementById('hybrid-ticker')?.value || 'AAPL';
+                const [hRes, cRes] = await Promise.all([
+                    fetch(`/api/hybrid?asset=${encodeURIComponent(ticker)}`),
+                    fetch('/api/config')
+                ]);
+                const h = await hRes.json();
+                const cfg = await cRes.json();
+                if (h.status !== 'success') return;
+
+                const badge = document.getElementById('hybrid-impact-badge');
+                const impact = h.value_impact || 'neutral';
+                badge.innerText = `${impact.replace('_', ' ')} (${Number(h.hybrid_score || 0).toFixed(4)})`;
+                badge.className = 'mono text-xs font-bold uppercase px-2.5 py-1.5 rounded border ' + (
+                    impact === 'adding_value' ? 'border-emerald-500/40 bg-emerald-950/50 text-emerald-300' :
+                    impact === 'taking_away' ? 'border-rose-500/40 bg-rose-950/50 text-rose-300' :
+                    'border-white/[0.1] bg-[#18181B] text-zinc-200'
+                );
+
+                const legendEl = document.getElementById('engine-legend');
+                const listEl = document.getElementById('engine-checkbox-list');
+                legendEl.innerHTML = '';
+                listEl.innerHTML = '';
+                const labels = [], values = [], colors = [];
+
+                (h.legend || []).forEach(item => {
+                    const pill = document.createElement('span');
+                    pill.className = 'inline-flex items-center gap-1.5 text-[11px] mono px-2 py-0.5 rounded border border-white/[0.08] bg-[#0A0A0B] ' + (item.enabled ? 'text-zinc-200' : 'text-zinc-600');
+                    pill.innerHTML = `<span class="w-2 h-2 rounded-full" style="background:${item.color}"></span>${item.short_label}`;
+                    legendEl.appendChild(pill);
+
+                    const row = document.createElement('div');
+                    row.className = 'flex items-center justify-between gap-3 bg-[#0A0A0B] border border-white/[0.08] px-3 py-2 rounded';
+                    row.style.borderLeft = `3px solid ${item.color}`;
+                    row.innerHTML = `
+                        <label class="flex items-center gap-3 cursor-pointer flex-1">
+                            <input type="checkbox" class="engine-toggle ff-switch" style="--sw-color:${item.color}" data-engine="${item.id}" ${item.enabled ? 'checked' : ''}>
+                            <div>
+                                <p class="text-xs font-semibold text-zinc-100">${item.label}</p>
+                                <p class="text-[11px] mono text-zinc-500">Score: ${Number(item.score || 0).toFixed(4)}</p>
+                            </div>
+                        </label>
+                        <div class="flex items-center gap-1.5">
+                            <span class="text-[10px] text-zinc-500">W</span>
+                            <input type="number" step="0.05" min="0" max="1" value="${item.weight}" data-engine-weight="${item.id}" class="engine-weight input-dark mono w-16">
+                        </div>
+                    `;
+                    listEl.appendChild(row);
+                    if (item.enabled) {
+                        labels.push(item.short_label);
+                        values.push(item.score);
+                        colors.push(item.color);
+                    }
+                });
+
+                if (engineScoreChart) {
+                    engineScoreChart.data.labels = labels;
+                    engineScoreChart.data.datasets[0].data = values;
+                    engineScoreChart.data.datasets[0].backgroundColor = colors;
+                    engineScoreChart.update();
+                }
+                if (cfg.hybrid_pipeline) {
+                    document.getElementById('hp-news-h').value = cfg.hybrid_pipeline.news_update_hours ?? 3;
+                    document.getElementById('hp-stock-h').value = cfg.hybrid_pipeline.stock_update_hours ?? 3;
+                    document.getElementById('hp-lag-h').value = cfg.hybrid_pipeline.hybrid_lag_hours ?? 1.5;
+                    document.getElementById('hp-daily-w').value = cfg.hybrid_pipeline.daily_sentiment_weight ?? 0.35;
+                }
+            } catch (e) {}
+        }
+
+        async function loadAuthAndProfile() {
+            try {
+                const meRes = await fetch('/api/auth/me');
+                const me = await meRes.json();
+                if (me.preferences) {
+                    userPrefs = me.preferences;
+                    renderProfileTags();
+                    const consentEl = document.getElementById('pref-telemetry-consent');
+                    if (consentEl) consentEl.checked = userPrefs.telemetry_consent !== false;
+                }
+            } catch (e) {}
+        }
+
+        function renderProfileTags() {
+            const lEl = document.getElementById('profile-likes');
+            const dEl = document.getElementById('profile-dislikes');
+            if (lEl) lEl.innerHTML = (userPrefs.likes || []).map(t => `<span class="mono text-[11px] px-2 py-0.5 rounded bg-emerald-950/60 border border-emerald-500/30 text-emerald-300">${t}</span>`).join('') || '<span class="text-xs text-zinc-500">None yet</span>';
+            if (dEl) dEl.innerHTML = (userPrefs.dislikes || []).map(t => `<span class="mono text-[11px] px-2 py-0.5 rounded bg-rose-950/60 border border-rose-500/30 text-rose-300">${t}</span>`).join('') || '<span class="text-xs text-zinc-500">None yet</span>';
+        }
+
+        async function loadBilling() {
+            // Paid tiers & Paystack checkout kept in backend backup; hidden in open-access mode
+            const pGrid = document.getElementById('pricing-grid');
+            if (!pGrid) return;
+        }
+
+        async function upgradeTier(tier_id) {
+            if (tier_id === 'free') return;
+            const st = document.getElementById('billing-status');
+            st.innerText = 'Opening Paystack checkout (Squigl)...';
+            const res = await fetch('/api/billing/paystack/initialize', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tier_id }) });
+            const d = await res.json();
+            if (res.ok && d.authorization_url) {
+                trackTelemetry('paystack_checkout_start', { tier_id, reference: d.reference });
+                window.open(d.authorization_url, '_blank');
+                st.innerText = `Paystack checkout opened (${d.plan_code})`;
+            } else {
+                st.innerText = d.message || 'Checkout unavailable';
+            }
+        }
+
+        async function topupCredits(pack_id) {
+            const st = document.getElementById('billing-status');
+            st.innerText = 'Opening Paystack top-up checkout (Squigl)...';
+            const res = await fetch('/api/billing/paystack/initialize', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pack_id }) });
+            const d = await res.json();
+            if (res.ok && d.authorization_url) {
+                trackTelemetry('paystack_topup_start', { pack_id, reference: d.reference });
+                window.open(d.authorization_url, '_blank');
+                st.innerText = `Paystack top-up opened (${d.reference})`;
+            } else {
+                st.innerText = d.message || 'Top-up unavailable';
+            }
+        }
+
+        const TUTORIAL_STEPS = [
+            {
+                title: '1. Instant Open-Link Access (No Login Required)',
+                body: 'Anyone with the trAIda.io link can use all 5 hybrid signal engines, S3 Vectors news analysis, and demo analytics immediately without creating an account or paying for a subscription. (Cognito auth and Paystack tiers are kept ready in backup for future release.)',
+                actionLabel: 'Open Terminal',
+                action: () => switchView('terminal')
+            },
+            {
+                title: '2. Toggle Any Combination of the 5 Color-Coded Engines',
+                body: 'In the Terminal view, use the animated switches to enable all 5 engines, a single engine, or any custom subset. Priority weights automatically normalize across checked modules, and each active engine plots in its matching Legend color on the contribution bar chart.',
+                actionLabel: 'Go to Engine Matrix',
+                action: () => switchView('terminal')
+            },
+            {
+                title: '3. Configure News Poll Cadence, Stock Update Period & Hybrid Lag',
+                body: 'AWS Lambda polls fresh news into Amazon S3 Vectors every 3 hours by default. Adjust Stock Update Period (hours), Hybrid Lag (hours), and Daily Baseline Weight to control how aggressively breaking news shifts your signal versus the 7-day rolling narrative.',
+                actionLabel: 'Adjust Cadence Settings',
+                action: () => switchView('terminal')
+            },
+            {
+                title: '4. Read Value Impact & Save Ticker Likes/Dislikes',
+                body: 'Pick any stock or asset from the dropdown to see whether open news is "Adding Value" or "Taking Away Value" after >0.92 cosine reprint deduplication. Click + Like or - Dislike to save your preferences to DynamoDB.',
+                actionLabel: 'Open Watchlist & Likes',
+                action: () => switchView('profile')
+            },
+            {
+                title: '5. Sync Snapshots to AWS S3 & Hugging Face Bucket',
+                body: 'Click "Sync S3 + HF" anytime to persist the latest multi-engine snapshot to Amazon S3 (af-south-1) and mirror your configuration to the private Hugging Face Bucket.',
+                actionLabel: 'Go to Sync Controls',
+                action: () => switchView('terminal')
+            },
+            {
+                title: '6. Automate Trades with AI Agents (Stage 1: Demo/MCP → Stage 2: Live Broker)',
+                body: 'STAGE 1 (LIVE NOW — DEMO & MCP): Connect any AI agent (Antigravity, Codex, Claude, or custom bots) via traida-mcp to poll hybrid signals, tune engine checkboxes/lag, and run automated demo scheduling under STRICT DEMO MODE ENFORCED. STAGE 2 (LIVE EXECUTION): Once your strategy is validated, attach a broker adapter (e.g., Alpaca or Interactive Brokers) with encrypted keys in AWS Secrets Manager and choose Copilot Mode (1-click Approve/Reject tickets) or Full-Auto Mode with hard risk limits (max position size, daily drawdown stop, and instant kill switch).',
+                actionLabel: 'Inspect Live Terminal',
+                action: () => switchView('terminal')
+            }
+        ];
+        let tutStep = 0;
+
+        function setTutStep(idx) {
+            tutStep = Math.max(0, Math.min(TUTORIAL_STEPS.length - 1, idx));
+            const s = TUTORIAL_STEPS[tutStep];
+            document.getElementById('tut-step-indicator').innerText = `STEP ${tutStep + 1} / ${TUTORIAL_STEPS.length}`;
+            document.getElementById('tut-title').innerText = s.title;
+            document.getElementById('tut-body').innerText = s.body;
+            const actBtn = document.getElementById('tut-action-btn');
+            actBtn.innerText = s.actionLabel;
+            actBtn.onclick = s.action;
+            document.querySelectorAll('.tut-pill').forEach((p, i) => {
+                p.className = 'tut-pill btn-tactile mono text-[11px] py-2 px-2 rounded border ' + (
+                    i === tutStep ? 'border-emerald-500/50 bg-emerald-950/40 text-emerald-200' : 'border-white/[0.08] bg-[#0A0A0B] text-zinc-400'
+                );
+            });
+        }
+
+        function switchView(view) {
+            ['terminal', 'profile', 'docs'].forEach(v => {
+                document.getElementById(`view-${v}`)?.classList.toggle('hidden', v !== view);
+            });
+            document.querySelectorAll('.nav-tab[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === view));
+        }
+
+        function setCookie(name, value, days = 180) {
+            const d = new Date();
+            d.setTime(d.getTime() + days * 24 * 60 * 60 * 1000);
+            document.cookie = `${name}=${encodeURIComponent(value)};expires=${d.toUTCString()};path=/;SameSite=Lax`;
+        }
+
+        function getCookie(name) {
+            const prefix = `${name}=`;
+            for (const part of document.cookie.split(';')) {
+                const c = part.trim();
+                if (c.startsWith(prefix)) return decodeURIComponent(c.slice(prefix.length));
+            }
+            return null;
+        }
+
+        let tourSlide = 0;
+        const TOTAL_TOUR_SLIDES = 5;
+
+        function goTourSlide(idx) {
+            tourSlide = Math.max(0, Math.min(TOTAL_TOUR_SLIDES - 1, idx));
+            document.querySelectorAll('.tour-slide').forEach((el, i) => el.classList.toggle('hidden', i !== tourSlide));
+            document.querySelectorAll('.tour-dot').forEach((dot, i) => {
+                dot.className = 'tour-dot h-1.5 rounded-full transition-all duration-150 ' + (i === tourSlide ? 'w-5 bg-emerald-400' : 'w-2 bg-zinc-700');
+            });
+            document.getElementById('carousel-counter').innerText = `SLIDE ${tourSlide + 1} / ${TOTAL_TOUR_SLIDES}`;
+            document.getElementById('btn-tour-prev').disabled = tourSlide === 0;
+            document.getElementById('btn-tour-next').innerText = tourSlide === TOTAL_TOUR_SLIDES - 1 ? 'Finish' : 'Next →';
+        }
+
+        function openTour(startSlide = 0) {
+            goTourSlide(startSlide);
+            document.getElementById('welcome-tour-modal').classList.remove('hidden');
+        }
+
+        function closeTour() {
+            setCookie('traida_tour_seen', '1', 180);
+            document.getElementById('welcome-tour-modal').classList.add('hidden');
+        }
+
+        function openAuthModal(mode = 'login') {
+            closeTour();
+            authMode = mode;
+            document.getElementById('auth-modal').classList.remove('hidden');
+            document.querySelectorAll('.auth-tab').forEach(b => b.classList.toggle('active', b.dataset.authMode === mode));
+            document.getElementById('signup-consent-box').classList.toggle('hidden', mode !== 'signup');
+            document.getElementById('auth-code').classList.toggle('hidden', mode !== 'confirm');
+            document.getElementById('auth-password').classList.toggle('hidden', mode === 'confirm');
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            const savedTicker = getCookie('traida_last_ticker');
+            if (savedTicker && document.getElementById('hybrid-ticker')) {
+                document.getElementById('hybrid-ticker').value = savedTicker;
+            }
+            if (!getCookie('traida_tour_seen')) {
+                openTour(0);
+            }
+
+            document.getElementById('btn-tour-open')?.addEventListener('click', () => openTour(0));
+            document.getElementById('btn-tour-skip')?.addEventListener('click', closeTour);
+            document.getElementById('btn-tour-demo')?.addEventListener('click', closeTour);
+            document.getElementById('btn-tour-signup')?.addEventListener('click', () => openAuthModal('signup'));
+            document.getElementById('btn-tour-login')?.addEventListener('click', () => openAuthModal('login'));
+            document.getElementById('btn-tour-prev')?.addEventListener('click', () => goTourSlide(tourSlide - 1));
+            document.getElementById('btn-tour-next')?.addEventListener('click', () => {
+                if (tourSlide >= TOTAL_TOUR_SLIDES - 1) closeTour();
+                else goTourSlide(tourSlide + 1);
+            });
+            window.addEventListener('keydown', (e) => {
+                const modal = document.getElementById('welcome-tour-modal');
+                if (!modal || modal.classList.contains('hidden')) return;
+                if (e.key === 'ArrowRight') goTourSlide(tourSlide + 1);
+                else if (e.key === 'ArrowLeft') goTourSlide(tourSlide - 1);
+                else if (e.key === 'Escape') closeTour();
+            });
+            initCharts();
+            loadStats();
+            loadSignals();
+            loadConfig();
+            loadHybridPanel();
+            loadAuthAndProfile();
+            loadBilling();
+            setTutStep(0);
+
+            document.querySelectorAll('.nav-tab[data-view]').forEach(btn => btn.addEventListener('click', () => switchView(btn.dataset.view)));
+            document.getElementById('btn-credits-pill')?.addEventListener('click', () => switchView('terminal'));
+            document.getElementById('btn-auth-open')?.addEventListener('click', () => document.getElementById('auth-modal')?.classList.remove('hidden'));
+            document.getElementById('btn-auth-close')?.addEventListener('click', () => document.getElementById('auth-modal')?.classList.add('hidden'));
+
+            document.querySelectorAll('.auth-tab').forEach(btn => btn.addEventListener('click', () => {
+                authMode = btn.dataset.authMode;
+                document.querySelectorAll('.auth-tab').forEach(b => b.classList.toggle('active', b === btn));
+                document.getElementById('signup-consent-box').classList.toggle('hidden', authMode !== 'signup');
+                document.getElementById('auth-code').classList.toggle('hidden', authMode !== 'confirm');
+                document.getElementById('auth-password').classList.toggle('hidden', authMode === 'confirm');
+            }));
+
+            document.getElementById('auth-form').addEventListener('submit', async e => {
+                e.preventDefault();
+                const email = document.getElementById('auth-email').value;
+                const password = document.getElementById('auth-password').value;
+                const code = document.getElementById('auth-code').value;
+                const msg = document.getElementById('auth-msg');
+                let url = '/api/auth/login', body = { email, password };
+                if (authMode === 'signup') {
+                    url = '/api/auth/signup';
+                    body = {
+                        email, password,
+                        terms_accepted: document.getElementById('auth-terms').checked,
+                        telemetry_consent: document.getElementById('auth-telemetry').checked
+                    };
+                } else if (authMode === 'confirm') {
+                    url = '/api/auth/confirm';
+                    body = { email, code };
+                }
+                const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+                const data = await res.json();
+                msg.innerText = data.message || (res.ok ? 'Success!' : 'Error');
+                if (res.ok) {
+                    loadAuthAndProfile();
+                    if (authMode === 'login') document.getElementById('auth-modal').classList.add('hidden');
+                }
+            });
+
+            document.getElementById('btn-logout')?.addEventListener('click', async () => {
+                await fetch('/api/auth/logout', { method: 'POST' });
+                loadAuthAndProfile();
+            });
+
+            document.getElementById('btn-like-ticker').addEventListener('click', async () => {
+                const t = document.getElementById('hybrid-ticker').value;
+                userPrefs.likes = Array.from(new Set([...(userPrefs.likes || []), t]));
+                userPrefs.dislikes = (userPrefs.dislikes || []).filter(x => x !== t);
+                await fetch('/api/user/preferences', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(userPrefs) });
+                trackTelemetry('ticker_like', { ticker: t });
+                renderProfileTags();
+                document.getElementById('hybrid-sync-status').innerText = `Liked ${t} (saved to DynamoDB)`;
+            });
+
+            document.getElementById('btn-dislike-ticker').addEventListener('click', async () => {
+                const t = document.getElementById('hybrid-ticker').value;
+                userPrefs.dislikes = Array.from(new Set([...(userPrefs.dislikes || []), t]));
+                userPrefs.likes = (userPrefs.likes || []).filter(x => x !== t);
+                await fetch('/api/user/preferences', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(userPrefs) });
+                trackTelemetry('ticker_dislike', { ticker: t });
+                renderProfileTags();
+                document.getElementById('hybrid-sync-status').innerText = `Disliked ${t} (saved to DynamoDB)`;
+            });
+
+            document.getElementById('btn-save-profile').addEventListener('click', async () => {
+                userPrefs.telemetry_consent = document.getElementById('pref-telemetry-consent').checked;
+                const res = await fetch('/api/user/preferences', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(userPrefs) });
+                const d = await res.json();
+                document.getElementById('profile-status').innerText = res.ok ? `Saved (${d.backend})` : 'Error saving';
+            });
+
+            document.getElementById('hybrid-settings-form').addEventListener('submit', async e => {
+                e.preventDefault();
+                const enabled_engines = {}, engine_weights = {};
+                document.querySelectorAll('.engine-toggle').forEach(cb => enabled_engines[cb.dataset.engine] = cb.checked);
+                document.querySelectorAll('.engine-weight').forEach(inp => engine_weights[inp.dataset.engineWeight] = parseFloat(inp.value) || 0);
+                const hybrid_pipeline = {
+                    news_update_hours: parseInt(document.getElementById('hp-news-h').value, 10) || 3,
+                    stock_update_hours: parseInt(document.getElementById('hp-stock-h').value, 10) || 3,
+                    hybrid_lag_hours: parseFloat(document.getElementById('hp-lag-h').value) || 1.5,
+                    daily_sentiment_weight: parseFloat(document.getElementById('hp-daily-w').value) || 0.35
+                };
+                const asset = document.getElementById('hybrid-ticker').value;
+                const res = await fetch('/api/config', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ asset, enabled_engines, engine_weights, hybrid_pipeline })
+                });
+                if (res.ok) {
+                    document.getElementById('hybrid-sync-status').innerText = 'Saved settings.';
+                    trackTelemetry('engine_config_save', { enabled_engines, asset });
+                    loadHybridPanel();
+                    loadSignals();
+                }
+            });
+
+            document.getElementById('config-form').addEventListener('submit', async e => {
+                e.preventDefault();
+                const trading_weights = {
+                    short_term: parseFloat(document.getElementById('short-term').value),
+                    medium_term: parseFloat(document.getElementById('medium-term').value),
+                    long_term: parseFloat(document.getElementById('long-term').value)
+                };
+                const res = await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trading_weights }) });
+                if (res.ok) { loadConfig(); loadSignals(); }
+            });
+
+            document.getElementById('hybrid-ticker').addEventListener('change', () => {
+                const sym = document.getElementById('hybrid-ticker').value;
+                setCookie('traida_last_ticker', sym, 180);
+                trackTelemetry('ticker_select', { ticker: sym });
+                loadHybridPanel();
+            });
+
+            document.getElementById('btn-sync-cloud').addEventListener('click', async () => {
+                const st = document.getElementById('hybrid-sync-status');
+                st.innerText = 'Syncing AWS S3 + HF Bucket...';
+                const res = await fetch('/api/hybrid/sync', { method: 'POST' });
+                const d = await res.json();
+                st.innerText = res.ok ? `Synced (${d.s3?.backend}, HF: ${d.hf_bucket?.status})` : d.message;
+            });
+
+            setInterval(() => { loadStats(); loadSignals(); }, 5000);
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,354 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  trAIda.io Platform Stack - Amazon Cognito User Pool, DynamoDB User/Preferences/Telemetry/Billing tables,
+  Welcome Email PostConfirmation Lambda, and EC2 IAM Profile + Security Group in af-south-1.
+
+Parameters:
+  VpcId:
+    Type: String
+    Default: vpc-03a7c55de7ca1456c
+  DataBucketName:
+    Type: String
+    Default: taider-stock-data-965010002324-af-south-1
+  VectorBucketName:
+    Type: String
+    Default: taider-stock-vectors-965010002324-af-south-1
+  VectorIndexName:
+    Type: String
+    Default: news-embeddings
+  CognitoDomainPrefix:
+    Type: String
+    Default: traida-auth-965010002324
+  WelcomeFromEmail:
+    Type: String
+    Default: noreply@trada.io
+
+Resources:
+  UsersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: trAIda-users
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification:
+        SSEEnabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      AttributeDefinitions:
+        - AttributeName: user_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: user_id
+          KeyType: HASH
+
+  PreferencesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: trAIda-preferences
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification:
+        SSEEnabled: true
+      AttributeDefinitions:
+        - AttributeName: user_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: user_id
+          KeyType: HASH
+
+  TelemetryTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: trAIda-telemetry
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification:
+        SSEEnabled: true
+      AttributeDefinitions:
+        - AttributeName: user_id
+          AttributeType: S
+        - AttributeName: event_ts
+          AttributeType: S
+      KeySchema:
+        - AttributeName: user_id
+          KeyType: HASH
+        - AttributeName: event_ts
+          KeyType: RANGE
+
+  BillingTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: trAIda-billing
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification:
+        SSEEnabled: true
+      AttributeDefinitions:
+        - AttributeName: user_id
+          AttributeType: S
+        - AttributeName: tx_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: user_id
+          KeyType: HASH
+        - AttributeName: tx_id
+          KeyType: RANGE
+
+  WelcomeLambdaRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: trAIda-welcome-lambda-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: TraidaWelcomeDynamoAndSes
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                Resource:
+                  - !GetAtt UsersTable.Arn
+              - Effect: Allow
+                Action:
+                  - ses:SendEmail
+                Resource: '*'
+
+  WelcomeEmailFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: trAIda-welcome-email-trigger
+      Runtime: python3.12
+      Handler: index.lambda_handler
+      Role: !GetAtt WelcomeLambdaRole.Arn
+      Timeout: 30
+      MemorySize: 256
+      Environment:
+        Variables:
+          USERS_TABLE: !Ref UsersTable
+          FROM_EMAIL: !Ref WelcomeFromEmail
+      Code:
+        ZipFile: |
+          import os
+          from datetime import datetime, timezone
+          import boto3
+
+          def lambda_handler(event, context):
+              region = os.environ.get("AWS_REGION", "af-south-1")
+              attrs = (event.get("request") or {}).get("userAttributes") or {}
+              user_id = event.get("userName") or attrs.get("sub") or "unknown"
+              email = attrs.get("email", "")
+              now_iso = datetime.now(timezone.utc).isoformat()
+              sent = False
+
+              if email:
+                  try:
+                      ses = boto3.client("ses", region_name=region)
+                      ses.send_email(
+                          Source=os.environ.get("FROM_EMAIL", "noreply@trada.io"),
+                          Destination={"ToAddresses": [email]},
+                          Message={
+                              "Subject": {"Data": "Welcome to trAIda.io - Your Free Tier & 100 Credits Are Live"},
+                              "Body": {
+                                  "Text": {
+                                      "Data": (
+                                          "Welcome to trAIda.io!\n\n"
+                                          "Your account is active on the Free Tier with 100 starter credits.\n"
+                                          "Configure your 5 hybrid signal engines, 3-hour S3 Vectors news pipeline, "
+                                          "and preferences anytime from your dashboard.\n\n"
+                                          "- The trAIda.io Team"
+                                      )
+                                  }
+                              },
+                          },
+                      )
+                      sent = True
+                  except Exception as exc:
+                      print(f"SES welcome email deferred: {exc}")
+
+              try:
+                  ddb = boto3.resource("dynamodb", region_name=region)
+                  table = ddb.Table(os.environ["USERS_TABLE"])
+                  table.put_item(
+                      Item={
+                          "user_id": user_id,
+                          "email": email,
+                          "tier": "free",
+                          "credits_balance": 100,
+                          "terms_accepted": True,
+                          "telemetry_consent": True,
+                          "welcome_email_sent": sent,
+                          "created_at": now_iso,
+                          "updated_at": now_iso,
+                      }
+                  )
+              except Exception as exc:
+                  print(f"DynamoDB seed error: {exc}")
+
+              return event
+
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: trAIda-users
+      UsernameAttributes:
+        - email
+      AutoVerifiedAttributes:
+        - email
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+      Schema:
+        - Name: email
+          Required: true
+          Mutable: true
+      LambdaConfig:
+        PostConfirmation: !GetAtt WelcomeEmailFunction.Arn
+
+  CognitoInvokeWelcomePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !GetAtt WelcomeEmailFunction.Arn
+      Action: lambda:InvokeFunction
+      Principal: cognito-idp.amazonaws.com
+      SourceArn: !GetAtt UserPool.Arn
+
+  UserPoolDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      Domain: !Ref CognitoDomainPrefix
+      UserPoolId: !Ref UserPool
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: trAIda-web-client
+      UserPoolId: !Ref UserPool
+      GenerateSecret: false
+      EnableTokenRevocation: true
+      PreventUserExistenceErrors: ENABLED
+      ExplicitAuthFlows:
+        - ALLOW_USER_PASSWORD_AUTH
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows:
+        - code
+      AllowedOAuthScopes:
+        - email
+        - openid
+        - profile
+      SupportedIdentityProviders:
+        - COGNITO
+      CallbackURLs:
+        - http://127.0.0.1:5000/auth/callback
+        - https://trada.io/auth/callback
+      LogoutURLs:
+        - http://127.0.0.1:5000/
+        - https://trada.io/
+
+  Ec2InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: trAIda-ec2-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Policies:
+        - PolicyName: TraidaEc2AppAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:Query
+                  - dynamodb:Scan
+                Resource:
+                  - !GetAtt UsersTable.Arn
+                  - !GetAtt PreferencesTable.Arn
+                  - !GetAtt TelemetryTable.Arn
+                  - !GetAtt BillingTable.Arn
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:ListBucket
+                Resource:
+                  - !Sub 'arn:aws:s3:::${DataBucketName}'
+                  - !Sub 'arn:aws:s3:::${DataBucketName}/*'
+              - Effect: Allow
+                Action:
+                  - s3vectors:PutVectors
+                  - s3vectors:QueryVectors
+                  - s3vectors:GetVectors
+                  - s3vectors:ListVectors
+                Resource:
+                  - !Sub 'arn:aws:s3vectors:${AWS::Region}:${AWS::AccountId}:bucket/${VectorBucketName}'
+                  - !Sub 'arn:aws:s3vectors:${AWS::Region}:${AWS::AccountId}:bucket/${VectorBucketName}/index/${VectorIndexName}'
+              - Effect: Allow
+                Action:
+                  - cognito-idp:SignUp
+                  - cognito-idp:ConfirmSignUp
+                  - cognito-idp:InitiateAuth
+                  - cognito-idp:GetUser
+                  - cognito-idp:GlobalSignOut
+                  - cognito-idp:ResendConfirmationCode
+                Resource:
+                  - !GetAtt UserPool.Arn
+              - Effect: Allow
+                Action:
+                  - ses:SendEmail
+                Resource: '*'
+
+  Ec2InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      InstanceProfileName: trAIda-ec2-profile
+      Roles:
+        - !Ref Ec2InstanceRole
+
+  WebSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: trAIda-web-sg
+      GroupDescription: Allow HTTP/HTTPS traffic to trAIda.io dashboard (SSM only, no SSH)
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+
+Outputs:
+  UserPoolId:
+    Value: !Ref UserPool
+  UserPoolClientId:
+    Value: !Ref UserPoolClient
+  CognitoHostedUiDomain:
+    Value: !Sub 'https://${CognitoDomainPrefix}.auth.${AWS::Region}.amazoncognito.com'
+  Ec2InstanceProfileName:
+    Value: !Ref Ec2InstanceProfile
+  WebSecurityGroupId:
+    Value: !Ref WebSecurityGroup

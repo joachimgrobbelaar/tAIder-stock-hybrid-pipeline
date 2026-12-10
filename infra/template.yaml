@@ -1,0 +1,252 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  tAIder Stock Hybrid Pipeline - Serverless S3 Data Lake, EventBridge 3h Scheduler,
+  and Lambda News/Vector Ingestion Worker in af-south-1.
+
+Parameters:
+  DataBucketName:
+    Type: String
+    Default: taider-stock-data-965010002324-af-south-1
+  VectorBucketName:
+    Type: String
+    Default: taider-stock-vectors-965010002324-af-south-1
+  VectorIndexName:
+    Type: String
+    Default: news-embeddings
+  ScheduleExpression:
+    Type: String
+    Default: rate(3 hours)
+  WatchlistCsv:
+    Type: String
+    Default: AAPL,MSFT,NVDA,GOOGL,TSLA,EUR/USD,BTC/USD
+
+Resources:
+  StockDataBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Ref DataBucketName
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: ArchiveOldSnapshots
+            Status: Enabled
+            Transitions:
+              - StorageClass: STANDARD_IA
+                TransitionInDays: 30
+
+  LambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: taider-stock-hybrid-lambda-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: TaiderS3AndVectorsLeastPrivilege
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:ListBucket
+                Resource:
+                  - !GetAtt StockDataBucket.Arn
+                  - !Sub '${StockDataBucket.Arn}/*'
+              - Effect: Allow
+                Action:
+                  - s3vectors:PutVectors
+                  - s3vectors:QueryVectors
+                  - s3vectors:GetVectors
+                  - s3vectors:ListVectors
+                Resource:
+                  - !Sub 'arn:aws:s3vectors:${AWS::Region}:${AWS::AccountId}:bucket/${VectorBucketName}'
+                  - !Sub 'arn:aws:s3vectors:${AWS::Region}:${AWS::AccountId}:bucket/${VectorBucketName}/index/${VectorIndexName}'
+
+  NewsVectorIngestFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: taider-stock-hybrid-ingest
+      Runtime: python3.12
+      Handler: index.lambda_handler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      Timeout: 120
+      MemorySize: 512
+      Environment:
+        Variables:
+          DATA_BUCKET: !Ref DataBucketName
+          VECTOR_BUCKET: !Ref VectorBucketName
+          VECTOR_INDEX: !Ref VectorIndexName
+          WATCHLIST: !Ref WatchlistCsv
+      Code:
+        ZipFile: |
+          import hashlib
+          import json
+          import math
+          import os
+          import re
+          import urllib.parse
+          import urllib.request
+          import xml.etree.ElementTree as ET
+          from datetime import datetime, timezone
+          import boto3
+
+          POS_WORDS = {
+              "beat", "beats", "surge", "surges", "rally", "rallies", "upgrade", "upgraded",
+              "growth", "profit", "bullish", "record", "strong", "gain", "gains", "outperform",
+              "buy", "soar", "soars", "expand", "approval", "partnership", "breakthrough", "raise",
+          }
+          NEG_WORDS = {
+              "miss", "misses", "drop", "drops", "plunge", "plunges", "downgrade", "downgraded",
+              "loss", "losses", "bearish", "lawsuit", "probe", "investigation", "decline", "sell",
+              "warning", "cut", "cuts", "recall", "delay", "bankruptcy", "slump", "weak", "risk",
+          }
+          FLS_WORDS = {
+              "expect", "expects", "forecast", "guidance", "outlook", "will", "plan", "plans",
+              "target", "next", "quarter", "fy", "projected", "estimate", "upcoming", "launch",
+          }
+
+          def _embed_256(text: str):
+              vec = [0.0] * 256
+              tokens = re.findall(r"[a-z0-9]+", text.lower())
+              if not tokens:
+                  vec[0] = 1.0
+                  return vec
+              for tok in tokens:
+                  h = hashlib.sha256(tok.encode("utf-8")).digest()
+                  idx = int.from_bytes(h[:2], "big") % 256
+                  sign = 1.0 if (h[2] & 1) else -1.0
+                  vec[idx] += sign
+              norm = math.sqrt(sum(v * v for v in vec)) or 1.0
+              return [round(v / norm, 6) for v in vec]
+
+          def _score_headline(title: str):
+              tokens = set(re.findall(r"[a-z0-9]+", title.lower()))
+              pos = len(tokens & POS_WORDS)
+              neg = len(tokens & NEG_WORDS)
+              fls = 1.0 + min(0.5, 0.25 * len(tokens & FLS_WORDS))
+              raw = (pos - neg) / max(1, pos + neg) if (pos + neg) else 0.0
+              return round(max(-1.0, min(1.0, raw * fls)), 4), round(fls, 2)
+
+          def _fetch_google_news(ticker: str, limit: int = 8):
+              q = urllib.parse.quote(f"{ticker} stock when:3h")
+              url = f"https://news.google.com/rss/search?q={q}&hl=en-US&gl=US&ceid=US:en"
+              req = urllib.request.Request(url, headers={"User-Agent": "tAIderStockHybrid/1.0"})
+              with urllib.request.urlopen(req, timeout=10) as resp:
+                  xml_bytes = resp.read()
+              root = ET.fromstring(xml_bytes)
+              items = []
+              for item in root.findall(".//item")[:limit]:
+                  title = (item.findtext("title") or "").strip()
+                  link = (item.findtext("link") or "").strip()
+                  pub = (item.findtext("pubDate") or "").strip()
+                  if title:
+                      items.append({"title": title, "url": link, "published": pub})
+              return items
+
+          def lambda_handler(event, context):
+              region = os.environ.get("AWS_REGION", "af-south-1")
+              data_bucket = os.environ["DATA_BUCKET"]
+              vector_bucket = os.environ["VECTOR_BUCKET"]
+              vector_index = os.environ["VECTOR_INDEX"]
+              watchlist = [
+                  t.strip().upper()
+                  for t in os.environ.get("WATCHLIST", "AAPL,MSFT,NVDA").split(",")
+                  if t.strip()
+              ]
+              s3 = boto3.client("s3", region_name=region)
+              s3v = boto3.client("s3vectors", region_name=region)
+              now_iso = datetime.now(timezone.utc).isoformat()
+              summary = {"timestamp": now_iso, "tickers": {}, "vectors_put": 0}
+
+              for ticker in watchlist:
+                  try:
+                      articles = _fetch_google_news(ticker)
+                  except Exception as exc:
+                      summary["tickers"][ticker] = {"error": str(exc), "count": 0}
+                      continue
+                  vectors = []
+                  scores = []
+                  for art in articles:
+                      score, fls = _score_headline(art["title"])
+                      scores.append(score)
+                      emb = _embed_256(f"{ticker} {art['title']}")
+                      key = f"{ticker}-{hashlib.sha1(art['title'].encode()).hexdigest()[:12]}"
+                      vectors.append({
+                          "key": key,
+                          "data": {"float32": emb},
+                          "metadata": {
+                              "ticker": ticker,
+                              "sentiment": score,
+                              "fls_weight": fls,
+                              "ingested_at": now_iso,
+                              "headline": art["title"][:240],
+                              "url": art["url"][:240],
+                          },
+                      })
+                  if vectors:
+                      s3v.put_vectors(
+                          vectorBucketName=vector_bucket,
+                          indexName=vector_index,
+                          vectors=vectors,
+                      )
+                      summary["vectors_put"] += len(vectors)
+                  avg_score = round(sum(scores) / len(scores), 4) if scores else 0.0
+                  summary["tickers"][ticker] = {
+                      "count": len(articles),
+                      "avg_sentiment": avg_score,
+                      "impact": "adding_value" if avg_score > 0.08 else ("taking_away" if avg_score < -0.08 else "neutral"),
+                      "top_headlines": [a["title"] for a in articles[:3]],
+                  }
+
+              s3.put_object(
+                  Bucket=data_bucket,
+                  Key="snapshots/latest_news_signals.json",
+                  Body=json.dumps(summary, indent=2).encode("utf-8"),
+                  ContentType="application/json",
+              )
+              return {"statusCode": 200, "body": summary}
+
+  ThreeHourScheduleRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: taider-stock-hybrid-3h-schedule
+      Description: Trigger tAIder news vector ingestion every 3 hours
+      ScheduleExpression: !Ref ScheduleExpression
+      State: ENABLED
+      Targets:
+        - Arn: !GetAtt NewsVectorIngestFunction.Arn
+          Id: TaiderIngestTarget
+
+  ScheduleInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref NewsVectorIngestFunction
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt ThreeHourScheduleRule.Arn
+
+Outputs:
+  DataBucketNameOut:
+    Value: !Ref StockDataBucket
+  VectorBucketNameOut:
+    Value: !Ref VectorBucketName
+  LambdaFunctionArn:
+    Value: !GetAtt NewsVectorIngestFunction.Arn

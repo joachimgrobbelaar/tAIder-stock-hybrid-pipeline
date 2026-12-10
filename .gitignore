@@ -1,0 +1,12 @@
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+database.sqlite
+database.sqlite-*
+storage_state.json
+schedule_state.json
+.s3_local_cache.json
+safety_screenshots/
+.agents/
+.env
